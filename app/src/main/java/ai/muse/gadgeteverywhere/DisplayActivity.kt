@@ -1,12 +1,15 @@
 package ai.muse.gadgeteverywhere
 
 import android.app.Activity
+import android.app.KeyguardManager
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -28,8 +31,36 @@ class DisplayActivity : Activity() {
     private var playerView: PlayerView? = null
     private var job = ""
 
-    override fun onCreate(state: Bundle?) { super.onCreate(state); render(intent) }
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); render(intent) }
+    override fun onCreate(state: Bundle?) { super.onCreate(state); wakeScreen(); render(intent) }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); wakeScreen(); render(intent) }
+
+    // A card that arrives while the device sleeps must be seen: turn the
+    // screen on and show above a non-secure lock screen. A secure keyguard
+    // (PIN/password) still asks the user; the card stays on top of it.
+    @Suppress("DEPRECATION")
+    private fun wakeScreen() {
+        if (Build.VERSION.SDK_INT >= 27) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+            (getSystemService(KEYGUARD_SERVICE) as? KeyguardManager)?.requestDismissKeyguard(this, null)
+        } else {
+            window.addFlags(
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+                    WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
+            )
+        }
+        // setTurnScreenOn only acts when the activity resumes; a singleTop
+        // card re-delivered to a stopped activity may not resume before the
+        // screen times out, so also pulse a short wake lock.
+        val power = getSystemService(POWER_SERVICE) as? PowerManager ?: return
+        if (!power.isInteractive) {
+            power.newWakeLock(
+                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                "musegadget:card"
+            ).acquire(3_000L)
+        }
+    }
 
     private fun render(intent: Intent) {
         val bridge = DeviceBridge.current ?: return finish()
